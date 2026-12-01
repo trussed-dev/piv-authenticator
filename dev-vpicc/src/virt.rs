@@ -211,11 +211,12 @@ pub mod dispatch {
 use littlefs2::path;
 use regex::RegexSet;
 use std::{sync::LazyLock, vec::Vec};
+pub use trussed::virt::{StorageConfig, StoreConfig};
 use trussed::{
     Platform as _,
     store::{DynFilesystem, Store},
     types::{Path, PathBuf},
-    virt::{self, Client, Platform, StorageConfig, StoreConfig},
+    virt::{self, Client, Platform},
 };
 use trussed_core::types::Bytes;
 

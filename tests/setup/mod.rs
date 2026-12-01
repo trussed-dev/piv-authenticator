@@ -7,15 +7,18 @@ macro_rules! cmd {
     };
 }
 
-use dev_vpicc::virt::{with_ram_client, VirtClient};
+use std::path::PathBuf;
+use trussed_core::types::Location;
+
+use dev_vpicc::virt::{with_fs_client, VirtClient};
 use piv_authenticator::{Authenticator, Options};
 
 pub type Piv<'a> = piv_authenticator::Authenticator<VirtClient<'a>>;
 
-pub const WITHOUT_UUID: Options = Options::new();
+pub const WITHOUT_UUID: Options = Options::new().storage(Location::Internal);
 
-pub fn piv<R>(options: Options, test: impl FnOnce(&mut Piv<'_>) -> R) -> R {
-    with_ram_client("piv", |client| {
+pub fn piv<R>(filesystem: PathBuf, options: Options, test: impl FnOnce(&mut Piv<'_>) -> R) -> R {
+    with_fs_client(filesystem, "piv", |client| {
         let mut piv_app = Authenticator::new(client, options);
         test(&mut piv_app)
     })

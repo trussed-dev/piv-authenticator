@@ -586,7 +586,7 @@
             VerifyApplicationPin(),
             GetData(
                 input: "5C 03 5FC108",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
             PutData(
@@ -603,7 +603,7 @@
         cmd_resp: [
             GetData(
                 input: "5C 03 5FFF11",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
             PutData(
@@ -638,9 +638,87 @@
             Reset(),
             GetData(
                 input: "5C 03 5FFF11",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
+        ]
+    ),
+    IoTest(
+        name: "Generate all keys RSA",
+        // Dump must only be used once to "generate" the filesystems
+        // with an old version state to ensure migrations work
+        //
+        // This is left as a comment for documentation purposes
+        // filesystem: Dump("all-rsa-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            AuthenticateManagement(
+                key: (
+                    algorithm: Tdes,
+                    key: "0102030405060708 0102030405060708 0102030405060708"
+                ),
+                mutual: false,
+            ),
+            GenerateAllKeys(algorithm: Rsa2048),
+            CheckAllMetadata(algorithm: Rsa2048),
+        ]
+    ),
+    IoTest(
+        name: "Generate all keys P256",
+        // See comment on "Generate all keys RSA"
+        // filesystem: Dump("all-p256-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            AuthenticateManagement(
+                key: (
+                    algorithm: Tdes,
+                    key: "0102030405060708 0102030405060708 0102030405060708"
+                ),
+                mutual: false,
+            ),
+            GenerateAllKeys(algorithm: P256),
+            CheckAllMetadata(algorithm: P256),
+        ]
+    ),
+    IoTest(
+        name: "Generate all keys P384",
+        // See comment on "Generate all keys RSA"
+        // filesystem: Dump("all-p384-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            AuthenticateManagement(
+                key: (
+                    algorithm: Tdes,
+                    key: "0102030405060708 0102030405060708 0102030405060708"
+                ),
+                mutual: false,
+            ),
+            GenerateAllKeys(algorithm: P384),
+            CheckAllMetadata(algorithm: P384),
+        ]
+    ),
+    IoTest(
+        name: "Load All keys RSA",
+        filesystem: Load("all-rsa-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            CheckAllMetadata(algorithm: Rsa2048),
+        ]
+    ),
+    IoTest(
+        name: "Load All keys P256",
+        filesystem: Load("all-p256-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            CheckAllMetadata(algorithm: P256),
+        ]
+    ),
+    IoTest(
+        name: "Load All keys P384",
+        filesystem: Load("all-p384-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            CheckAllMetadata(algorithm: P384),
         ]
     ),
 ]

@@ -1022,7 +1022,7 @@ impl Persistent {
             puk_key,
             user_key,
             path,
-            Location::External,
+            options.storage,
             PUK_USER_KEY_BACKUP.as_str().as_bytes()
         ));
 

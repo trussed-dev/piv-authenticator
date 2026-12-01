@@ -1,11 +1,13 @@
 pub mod setup;
 
-use std::borrow::Cow;
+use std::{borrow::Cow, mem::DropGuard, path::PathBuf};
 
 use aes::cipher::{Array, BlockCipherDecrypt, BlockCipherEncrypt};
 use hex_literal::hex;
+use piv_authenticator::container::KeyReference;
 use rand::rng;
 use serde::Deserialize;
+use trussed_core::types::Location;
 
 macro_rules! assert_eq_hex {
     ($left:expr, $right:expr $(,)?) => {
@@ -175,6 +177,47 @@ impl TryFrom<u16> for Status {
     }
 }
 
+#[derive(Deserialize, Debug, Default)]
+#[serde(deny_unknown_fields)]
+enum TestFilesystem {
+    #[default]
+    Ram,
+    Load(String),
+    Dump(String),
+}
+
+impl TestFilesystem {
+    fn with_tmpfile(&self, f: impl FnOnce(PathBuf)) {
+        let copy_path = match self {
+            Self::Ram => None,
+            Self::Dump(s) => {
+                return f(PathBuf::from(format!(
+                    "tests/command_response_filesystems/{s}.lfs"
+                )))
+            }
+            Self::Load(s) => Some(PathBuf::from(format!(
+                "tests/command_response_filesystems/{s}.lfs"
+            ))),
+        };
+
+        let tmpdir = tempfile::tempdir().unwrap();
+        // Don't cleanup state on panic. Useful in the case of a panic.
+        let tmpdir = DropGuard::new(tmpdir, |dir| {
+            println!("Filesystem state stored at {:?}", dir.keep())
+        });
+
+        let path = tmpdir.path().to_path_buf().join("internal.lfs");
+
+        if let Some(copy_path) = copy_path {
+            std::fs::copy(copy_path, &path).unwrap();
+        }
+
+        f(path);
+
+        DropGuard::dismiss(tmpdir);
+    }
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct IoTest {
@@ -182,22 +225,16 @@ struct IoTest {
     cmd_resp: Vec<IoCmd>,
     #[serde(default)]
     uuid_config: UuidConfig,
+    #[serde(default)]
+    filesystem: TestFilesystem,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum OutputMatcher {
     Len(usize),
-    // The () at the end are here to workaround a compiler bug. See:
-    // https://github.com/rust-lang/rust/issues/89940#issuecomment-1282321806
-    All(
-        #[serde(default)] Cow<'static, [OutputMatcher]>,
-        #[serde(default)] (),
-    ),
-    Any(
-        #[serde(default)] Cow<'static, [OutputMatcher]>,
-        #[serde(default)] (),
-    ),
+    All(#[serde(default)] Cow<'static, [OutputMatcher]>),
+    Any(#[serde(default)] Cow<'static, [OutputMatcher]>),
     StartsWith(Cow<'static, str>),
     /// HEX data
     Data(Cow<'static, str>),
@@ -236,8 +273,8 @@ impl OutputMatcher {
                 println!("Validating output len {} with {len}", data.len());
                 data.len() == *len
             }
-            Self::All(matchers, _) => matchers.iter().filter(|m| !m.validate(data)).count() == 0,
-            Self::Any(matchers, _) => matchers.iter().filter(|m| m.validate(data)).count() != 0,
+            Self::All(matchers) => matchers.iter().filter(|m| !m.validate(data)).count() == 0,
+            Self::Any(matchers) => matchers.iter().filter(|m| m.validate(data)).count() != 0,
         }
     }
 }
@@ -353,10 +390,51 @@ enum IoCmd {
         #[serde(default)]
         expected_status: Status,
     },
+    GenerateAllKeys {
+        algorithm: Algorithm,
+    },
+    CheckAllMetadata {
+        algorithm: Algorithm,
+    },
+    GenerateKey {
+        key_reference: u8,
+        algorithm: Algorithm,
+        output: OutputMatcher,
+
+        #[serde(default)]
+        expected_status: Status,
+    },
 }
 
 const MATCH_EMPTY: OutputMatcher = OutputMatcher::Len(0);
-const MATCH_ANY: OutputMatcher = OutputMatcher::All(Cow::Borrowed(&[]), ());
+const MATCH_ANY: OutputMatcher = OutputMatcher::All(Cow::Borrowed(&[]));
+
+const ASYMMETRIC_KEYS: [KeyReference; 23] = [
+    // KeyReference::PivAuthentication,
+    KeyReference::DigitalSignature,
+    KeyReference::KeyManagement,
+    KeyReference::CardAuthentication,
+    KeyReference::Retired01,
+    KeyReference::Retired02,
+    KeyReference::Retired03,
+    KeyReference::Retired04,
+    KeyReference::Retired05,
+    KeyReference::Retired06,
+    KeyReference::Retired07,
+    KeyReference::Retired08,
+    KeyReference::Retired09,
+    KeyReference::Retired10,
+    KeyReference::Retired11,
+    KeyReference::Retired12,
+    KeyReference::Retired13,
+    KeyReference::Retired14,
+    KeyReference::Retired15,
+    KeyReference::Retired16,
+    KeyReference::Retired17,
+    KeyReference::Retired18,
+    KeyReference::Retired19,
+    KeyReference::Retired20,
+];
 
 impl IoCmd {
     fn run(&self, card: &mut setup::Piv) {
@@ -448,6 +526,96 @@ impl IoCmd {
                 output,
                 expected_status,
             } => Self::run_get_metadata(*key_reference, output, *expected_status, card),
+            Self::GenerateKey {
+                key_reference,
+                algorithm,
+                output,
+                expected_status,
+            } => Self::run_generate_key(*key_reference, *algorithm, output, *expected_status, card),
+            Self::GenerateAllKeys { algorithm } => Self::run_generate_all_keys(*algorithm, card),
+            Self::CheckAllMetadata { algorithm } => Self::run_check_all_metadata(*algorithm, card),
+        }
+    }
+    fn run_generate_key(
+        key_reference: u8,
+        algorithm: Algorithm,
+        output: &OutputMatcher,
+        expected_status: Status,
+        card: &mut setup::Piv,
+    ) {
+        use iso7816::{command::DataStream, tlv::Tlv};
+        let data = Tlv::new(
+            0xACu8.into(),
+            Tlv::new(
+                0x80u8.into(),
+                match algorithm {
+                    Algorithm::Rsa2048 => [0x07u8],
+                    Algorithm::P256 => [0x11],
+                    Algorithm::P384 => [0x14],
+                    _ => todo!(),
+                },
+            ),
+        );
+        let mut buf = Vec::new();
+        data.to_writer(&mut buf).unwrap();
+        Self::run_bytes(
+            &build_command(0, 0x47, 0, key_reference, &buf, 00),
+            output,
+            expected_status,
+            card,
+        );
+    }
+
+    fn run_check_all_metadata(algorithm: Algorithm, card: &mut setup::Piv) {
+        let public_key_len = match algorithm {
+            Algorithm::Rsa2048 => 274,
+            Algorithm::P256 => 72,
+            Algorithm::P384 => 104,
+            _ => todo!(),
+        };
+
+        let algo = match algorithm {
+            Algorithm::Rsa2048 => "07",
+            Algorithm::P256 => "11",
+            Algorithm::P384 => "14",
+            _ => todo!(),
+        };
+
+        let card_auth_matcher: Cow<[OutputMatcher]> = Cow::Owned(vec![
+            OutputMatcher::StartsWith(Cow::Owned(format!("01 01 {algo} 02 02 "))),
+            OutputMatcher::Len(public_key_len + 7),
+        ]);
+        let card_other_matcher: Cow<[OutputMatcher]> = Cow::Owned(vec![
+            OutputMatcher::StartsWith(Cow::Owned(format!("01 01 {algo} 02 02 "))),
+            OutputMatcher::Len(7),
+        ]);
+
+        for key in ASYMMETRIC_KEYS {
+            let output = match key {
+                KeyReference::CardAuthentication => &OutputMatcher::All(card_auth_matcher.clone()),
+                _ => &OutputMatcher::All(card_other_matcher.clone()),
+            };
+            println!("Checking {key:?}, {output:?}");
+            Self::run_get_metadata(key as u8, output, Status::Success, card);
+        }
+    }
+    fn run_generate_all_keys(algorithm: Algorithm, card: &mut setup::Piv) {
+        let expected_len = match algorithm {
+            Algorithm::Rsa2048 => 270,
+            Algorithm::P256 => 70,
+            Algorithm::P384 => 102,
+            _ => todo!(),
+        };
+
+        for key in ASYMMETRIC_KEYS {
+            println!("Generating key: {key:?}");
+            Self::run_generate_key(
+                key as u8,
+                algorithm,
+                &OutputMatcher::Len(expected_len),
+                Status::Success,
+                card,
+            );
         }
     }
 
@@ -557,7 +725,10 @@ impl IoCmd {
         );
 
         if !output.validate(&rep) {
-            panic!("Bad output. Expected {output:02x?}, got {rep:02x?}");
+            panic!(
+                "Bad output. Expected\n{output:02x?}, got\n{:02x?}",
+                hex::encode(&rep)
+            );
         }
         if status != expected_status {
             panic!("Bad status. Expected {expected_status:?}, got {status:?}");
@@ -824,6 +995,19 @@ impl Default for UuidConfig {
     }
 }
 
+impl UuidConfig {
+    fn run_without_uuid(&self) -> bool {
+        matches!(self, Self::None | Self::WithBoth(_))
+    }
+
+    fn run_with_uuid(&self) -> Option<&str> {
+        match self {
+            Self::None => None,
+            Self::WithUuid(s) | Self::WithBoth(s) => Some(s),
+        }
+    }
+}
+
 #[test_log::test]
 fn command_response() {
     let data = std::fs::read_to_string("tests/command_response.ron").unwrap();
@@ -831,28 +1015,35 @@ fn command_response() {
     for t in tests {
         println!("\n\n===========================================================",);
         println!("Running {}", t.name);
-        if matches!(t.uuid_config, UuidConfig::None | UuidConfig::WithBoth(_)) {
+        if t.uuid_config.run_without_uuid() {
             println!("Running {} without uuid", t.name);
-            setup::piv(setup::WITHOUT_UUID, |card| {
-                for io in &t.cmd_resp {
-                    io.run(card);
-                }
-                card.deselect();
-            });
-        }
-        match t.uuid_config {
-            UuidConfig::WithUuid(uuid) | UuidConfig::WithBoth(uuid) => {
-                println!("Running {} with uuid {uuid:?}", t.name);
-                let uuid = (&*parse_hex(&uuid)).try_into().unwrap();
-
-                setup::piv(piv_authenticator::Options::new().uuid(Some(uuid)), |card| {
+            t.filesystem.with_tmpfile(|f| {
+                setup::piv(f, setup::WITHOUT_UUID, |card| {
                     for io in &t.cmd_resp {
                         io.run(card);
                     }
                     card.deselect();
                 });
-            }
-            _ => {}
+            });
+        }
+        if let Some(uuid) = t.uuid_config.run_with_uuid() {
+            println!("Running {} with uuid {uuid:?}", t.name);
+            let uuid = (&*parse_hex(uuid)).try_into().unwrap();
+
+            t.filesystem.with_tmpfile(|f| {
+                setup::piv(
+                    f,
+                    piv_authenticator::Options::new()
+                        .storage(Location::Internal)
+                        .uuid(Some(uuid)),
+                    |card| {
+                        for io in &t.cmd_resp {
+                            io.run(card);
+                        }
+                        card.deselect();
+                    },
+                );
+            });
         }
     }
 }

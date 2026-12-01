@@ -586,7 +586,7 @@
             VerifyApplicationPin(),
             GetData(
                 input: "5C 03 5FC108",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
             PutData(
@@ -603,7 +603,7 @@
         cmd_resp: [
             GetData(
                 input: "5C 03 5FFF11",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
             PutData(
@@ -638,7 +638,7 @@
             Reset(),
             GetData(
                 input: "5C 03 5FFF11",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
         ]

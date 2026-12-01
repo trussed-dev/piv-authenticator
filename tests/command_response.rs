@@ -233,16 +233,8 @@ struct IoTest {
 #[serde(deny_unknown_fields)]
 enum OutputMatcher {
     Len(usize),
-    // The () at the end are here to workaround a compiler bug. See:
-    // https://github.com/rust-lang/rust/issues/89940#issuecomment-1282321806
-    All(
-        #[serde(default)] Cow<'static, [OutputMatcher]>,
-        #[serde(default)] (),
-    ),
-    Any(
-        #[serde(default)] Cow<'static, [OutputMatcher]>,
-        #[serde(default)] (),
-    ),
+    All(#[serde(default)] Cow<'static, [OutputMatcher]>),
+    Any(#[serde(default)] Cow<'static, [OutputMatcher]>),
     StartsWith(Cow<'static, str>),
     /// HEX data
     Data(Cow<'static, str>),
@@ -281,8 +273,8 @@ impl OutputMatcher {
                 println!("Validating output len {} with {len}", data.len());
                 data.len() == *len
             }
-            Self::All(matchers, _) => matchers.iter().filter(|m| !m.validate(data)).count() == 0,
-            Self::Any(matchers, _) => matchers.iter().filter(|m| m.validate(data)).count() != 0,
+            Self::All(matchers) => matchers.iter().filter(|m| !m.validate(data)).count() == 0,
+            Self::Any(matchers) => matchers.iter().filter(|m| m.validate(data)).count() != 0,
         }
     }
 }
@@ -415,7 +407,7 @@ enum IoCmd {
 }
 
 const MATCH_EMPTY: OutputMatcher = OutputMatcher::Len(0);
-const MATCH_ANY: OutputMatcher = OutputMatcher::All(Cow::Borrowed(&[]), ());
+const MATCH_ANY: OutputMatcher = OutputMatcher::All(Cow::Borrowed(&[]));
 
 const ASYMMETRIC_KEYS: [KeyReference; 23] = [
     // KeyReference::PivAuthentication,
@@ -600,10 +592,8 @@ impl IoCmd {
 
         for key in ASYMMETRIC_KEYS {
             let output = match key {
-                KeyReference::CardAuthentication => {
-                    &OutputMatcher::All(card_auth_matcher.clone(), ())
-                }
-                _ => &OutputMatcher::All(card_other_matcher.clone(), ()),
+                KeyReference::CardAuthentication => &OutputMatcher::All(card_auth_matcher.clone()),
+                _ => &OutputMatcher::All(card_other_matcher.clone()),
             };
             println!("Checking {key:?}, {output:?}");
             Self::run_get_metadata(key as u8, output, Status::Success, card);

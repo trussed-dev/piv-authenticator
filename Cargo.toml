@@ -57,6 +57,7 @@ iso7816 = { version = "0.2", features = ["std"] }
 # usbip
 rand = "0.10"
 asn1 = "0.24.1"
+tempfile = "3.27.0"
 
 [features]
 default = []

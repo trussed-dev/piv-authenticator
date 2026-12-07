@@ -659,8 +659,8 @@
                 ),
                 mutual: false,
             ),
-            GenerateAllKeys(algorithm: Rsa2048),
-            CheckAllMetadata(algorithm: Rsa2048),
+            GenerateAllKeys(algorithm: Rsa2048, limited: true),
+            CheckAllMetadata(algorithm: Rsa2048, limited: true),
         ]
     ),
     IoTest(

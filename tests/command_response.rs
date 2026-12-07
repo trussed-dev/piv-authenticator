@@ -1,11 +1,11 @@
 pub mod setup;
 
-use std::{borrow::Cow, mem::DropGuard, path::PathBuf};
+use std::{borrow::Cow, mem::DropGuard, path::PathBuf, sync::LazyLock};
 
 use aes::cipher::{Array, BlockCipherDecrypt, BlockCipherEncrypt};
 use hex_literal::hex;
 use piv_authenticator::container::KeyReference;
-use rand::rng;
+use rand::{rng, seq::SliceRandom};
 use serde::Deserialize;
 use trussed_core::types::Location;
 
@@ -392,9 +392,13 @@ enum IoCmd {
     },
     GenerateAllKeys {
         algorithm: Algorithm,
+        #[serde(default)]
+        limited: bool,
     },
     CheckAllMetadata {
         algorithm: Algorithm,
+        #[serde(default)]
+        limited: bool,
     },
     GenerateKey {
         key_reference: u8,
@@ -435,6 +439,22 @@ const ASYMMETRIC_KEYS: [KeyReference; 23] = [
     KeyReference::Retired19,
     KeyReference::Retired20,
 ];
+
+/// Limited subset of keys onto which some "all_keys" operations are run
+/// to prevent filling up entirely the filesystem
+static REDUCED_ASYMMETRIC_KEYS: LazyLock<Vec<KeyReference>> = LazyLock::new(|| {
+    const REDUCED_KEYS_COUNT: usize = 10;
+    let mut keys = ASYMMETRIC_KEYS.as_slice().to_owned();
+    keys.shuffle(&mut rng());
+    Vec::from(&keys[..REDUCED_KEYS_COUNT])
+});
+
+fn asymmetric_keys(limited: bool) -> &'static [KeyReference] {
+    match limited {
+        false => &ASYMMETRIC_KEYS,
+        true => &REDUCED_ASYMMETRIC_KEYS,
+    }
+}
 
 impl IoCmd {
     fn run(&self, card: &mut setup::Piv) {
@@ -532,8 +552,12 @@ impl IoCmd {
                 output,
                 expected_status,
             } => Self::run_generate_key(*key_reference, *algorithm, output, *expected_status, card),
-            Self::GenerateAllKeys { algorithm } => Self::run_generate_all_keys(*algorithm, card),
-            Self::CheckAllMetadata { algorithm } => Self::run_check_all_metadata(*algorithm, card),
+            Self::GenerateAllKeys { algorithm, limited } => {
+                Self::run_generate_all_keys(*algorithm, *limited, card)
+            }
+            Self::CheckAllMetadata { algorithm, limited } => {
+                Self::run_check_all_metadata(*algorithm, *limited, card)
+            }
         }
     }
     fn run_generate_key(
@@ -566,7 +590,7 @@ impl IoCmd {
         );
     }
 
-    fn run_check_all_metadata(algorithm: Algorithm, card: &mut setup::Piv) {
+    fn run_check_all_metadata(algorithm: Algorithm, limited: bool, card: &mut setup::Piv) {
         let public_key_len = match algorithm {
             Algorithm::Rsa2048 => 274,
             Algorithm::P256 => 72,
@@ -590,16 +614,16 @@ impl IoCmd {
             OutputMatcher::Len(7),
         ]);
 
-        for key in ASYMMETRIC_KEYS {
+        for key in asymmetric_keys(limited) {
             let output = match key {
                 KeyReference::CardAuthentication => &OutputMatcher::All(card_auth_matcher.clone()),
                 _ => &OutputMatcher::All(card_other_matcher.clone()),
             };
             println!("Checking {key:?}, {output:?}");
-            Self::run_get_metadata(key as u8, output, Status::Success, card);
+            Self::run_get_metadata(*key as u8, output, Status::Success, card);
         }
     }
-    fn run_generate_all_keys(algorithm: Algorithm, card: &mut setup::Piv) {
+    fn run_generate_all_keys(algorithm: Algorithm, limited: bool, card: &mut setup::Piv) {
         let expected_len = match algorithm {
             Algorithm::Rsa2048 => 270,
             Algorithm::P256 => 70,
@@ -607,10 +631,10 @@ impl IoCmd {
             _ => todo!(),
         };
 
-        for key in ASYMMETRIC_KEYS {
+        for key in asymmetric_keys(limited) {
             println!("Generating key: {key:?}");
             Self::run_generate_key(
-                key as u8,
+                *key as u8,
                 algorithm,
                 &OutputMatcher::Len(expected_len),
                 Status::Success,
@@ -1012,6 +1036,7 @@ impl UuidConfig {
 fn command_response() {
     let data = std::fs::read_to_string("tests/command_response.ron").unwrap();
     let tests: Vec<IoTest> = ron::from_str(&data).unwrap();
+    println!("REDUCED ASYMMETRIC KEYS: {:?}", REDUCED_ASYMMETRIC_KEYS);
     for t in tests {
         println!("\n\n===========================================================",);
         println!("Running {}", t.name);

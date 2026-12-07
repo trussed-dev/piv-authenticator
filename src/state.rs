@@ -111,6 +111,10 @@ macro_rules! generate_into_key_with_alg {
 
 generate_into_key_with_alg!(AsymmetricAlgorithms, AdministrationAlgorithm);
 
+fn array_all_none(v: &[Option<KeyId>]) -> bool {
+    v.iter().all(Option::is_none)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Keys {
     // // 9a "PIV Authentication Key" (YK: PIV Authentication)
@@ -129,6 +133,14 @@ pub struct Keys {
     pub card_authentication: Option<KeyWithAlg<AsymmetricAlgorithms>>,
     // 0x82..=0x95 (130-149)
     pub retired_keys: [Option<AsymmetricAlgorithms>; 20],
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub piv_authentication_public: Option<KeyId>,
+    #[serde(skip_serializing_if = "array_all_none", default)]
+    pub retired_keys_public: [Option<KeyId>; 20],
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub signature_public: Option<KeyId>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub key_management_public: Option<KeyId>,
     // TODO secure_messaging
 }
 
@@ -264,12 +276,20 @@ impl Keys {
             key_id
         };
 
-        let old = match key {
-            AsymmetricKeyReference::CardAuthentication => {
-                KeyOrEncryptedWithAlg::Plain(self.card_authentication.replace(new))
-            }
+        let (old, old_public) = match key {
+            AsymmetricKeyReference::CardAuthentication => (
+                KeyOrEncryptedWithAlg::Plain(self.card_authentication.replace(new)),
+                None,
+            ),
             _ => {
                 let user_public_key = get_user_public_key();
+                let public_key = syscall!(client.derive_key(
+                    new.alg.key_mechanism(),
+                    new.id,
+                    None,
+                    StorageAttributes::new().set_persistence(storage),
+                ))
+                .key;
                 syscall!(client.hpke_seal_key_to_file(
                     PathBuf::from(key.name()),
                     storage,
@@ -279,39 +299,108 @@ impl Keys {
                     Bytes::try_from(HPKE_SEALKEY_REFERENCE_INFO).unwrap(),
                 ));
 
-                KeyOrEncryptedWithAlg::Encrypted(match key {
-                    AsymmetricKeyReference::PivAuthentication => {
-                        Some(mem::replace(&mut self.authentication_alg, new.alg))
-                    }
-                    AsymmetricKeyReference::KeyManagement => {
-                        self.key_management_alg.replace(new.alg)
-                    }
-
-                    AsymmetricKeyReference::DigitalSignature => self.signature_alg.replace(new.alg),
-                    AsymmetricKeyReference::Retired01 => self.retired_keys[0].replace(new.alg),
-                    AsymmetricKeyReference::Retired02 => self.retired_keys[1].replace(new.alg),
-                    AsymmetricKeyReference::Retired03 => self.retired_keys[2].replace(new.alg),
-                    AsymmetricKeyReference::Retired04 => self.retired_keys[3].replace(new.alg),
-                    AsymmetricKeyReference::Retired05 => self.retired_keys[4].replace(new.alg),
-                    AsymmetricKeyReference::Retired06 => self.retired_keys[5].replace(new.alg),
-                    AsymmetricKeyReference::Retired07 => self.retired_keys[6].replace(new.alg),
-                    AsymmetricKeyReference::Retired08 => self.retired_keys[7].replace(new.alg),
-                    AsymmetricKeyReference::Retired09 => self.retired_keys[8].replace(new.alg),
-                    AsymmetricKeyReference::Retired10 => self.retired_keys[9].replace(new.alg),
-                    AsymmetricKeyReference::Retired11 => self.retired_keys[10].replace(new.alg),
-                    AsymmetricKeyReference::Retired12 => self.retired_keys[11].replace(new.alg),
-                    AsymmetricKeyReference::Retired13 => self.retired_keys[12].replace(new.alg),
-                    AsymmetricKeyReference::Retired14 => self.retired_keys[13].replace(new.alg),
-                    AsymmetricKeyReference::Retired15 => self.retired_keys[14].replace(new.alg),
-                    AsymmetricKeyReference::Retired16 => self.retired_keys[15].replace(new.alg),
-                    AsymmetricKeyReference::Retired17 => self.retired_keys[16].replace(new.alg),
-                    AsymmetricKeyReference::Retired18 => self.retired_keys[17].replace(new.alg),
-                    AsymmetricKeyReference::Retired19 => self.retired_keys[18].replace(new.alg),
-                    AsymmetricKeyReference::Retired20 => self.retired_keys[19].replace(new.alg),
+                let (tmp, old_public) = match key {
+                    AsymmetricKeyReference::PivAuthentication => (
+                        Some(mem::replace(&mut self.authentication_alg, new.alg)),
+                        self.piv_authentication_public.replace(public_key),
+                    ),
+                    AsymmetricKeyReference::KeyManagement => (
+                        self.key_management_alg.replace(new.alg),
+                        self.key_management_public.replace(public_key),
+                    ),
+                    AsymmetricKeyReference::DigitalSignature => (
+                        self.signature_alg.replace(new.alg),
+                        self.signature_public.replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired01 => (
+                        self.retired_keys[0].replace(new.alg),
+                        self.retired_keys_public[0].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired02 => (
+                        self.retired_keys[1].replace(new.alg),
+                        self.retired_keys_public[1].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired03 => (
+                        self.retired_keys[2].replace(new.alg),
+                        self.retired_keys_public[2].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired04 => (
+                        self.retired_keys[3].replace(new.alg),
+                        self.retired_keys_public[3].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired05 => (
+                        self.retired_keys[4].replace(new.alg),
+                        self.retired_keys_public[4].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired06 => (
+                        self.retired_keys[5].replace(new.alg),
+                        self.retired_keys_public[5].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired07 => (
+                        self.retired_keys[6].replace(new.alg),
+                        self.retired_keys_public[6].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired08 => (
+                        self.retired_keys[7].replace(new.alg),
+                        self.retired_keys_public[7].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired09 => (
+                        self.retired_keys[8].replace(new.alg),
+                        self.retired_keys_public[8].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired10 => (
+                        self.retired_keys[9].replace(new.alg),
+                        self.retired_keys_public[9].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired11 => (
+                        self.retired_keys[10].replace(new.alg),
+                        self.retired_keys_public[10].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired12 => (
+                        self.retired_keys[11].replace(new.alg),
+                        self.retired_keys_public[11].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired13 => (
+                        self.retired_keys[12].replace(new.alg),
+                        self.retired_keys_public[12].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired14 => (
+                        self.retired_keys[13].replace(new.alg),
+                        self.retired_keys_public[13].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired15 => (
+                        self.retired_keys[14].replace(new.alg),
+                        self.retired_keys_public[14].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired16 => (
+                        self.retired_keys[15].replace(new.alg),
+                        self.retired_keys_public[15].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired17 => (
+                        self.retired_keys[16].replace(new.alg),
+                        self.retired_keys_public[16].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired18 => (
+                        self.retired_keys[17].replace(new.alg),
+                        self.retired_keys_public[17].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired19 => (
+                        self.retired_keys[18].replace(new.alg),
+                        self.retired_keys_public[18].replace(public_key),
+                    ),
+                    AsymmetricKeyReference::Retired20 => (
+                        self.retired_keys[19].replace(new.alg),
+                        self.retired_keys_public[19].replace(public_key),
+                    ),
                     AsymmetricKeyReference::CardAuthentication => unreachable!(),
-                })
+                };
+                (KeyOrEncryptedWithAlg::Encrypted(tmp), old_public)
             }
         };
+
+        if let Some(key_id) = old_public {
+            syscall!(client.delete(key_id));
+        }
 
         if let Some(key_id) = user_public_key {
             info!("User public key: {key_id:?}");
@@ -1112,12 +1201,16 @@ impl Persistent {
 
         let keys = Keys {
             authentication_alg,
+            piv_authentication_public: None,
             administration,
             is_admin_default: true,
             signature_alg: None,
+            signature_public: None,
             key_management_alg: None,
+            key_management_public: None,
             card_authentication: None,
             retired_keys: Default::default(),
+            retired_keys_public: Default::default(),
         };
 
         let mut state = Self {

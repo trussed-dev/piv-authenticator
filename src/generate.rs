@@ -9,19 +9,21 @@ use trussed_core::{
 
 use crate::AsymmetricAlgorithms;
 
+/// Serialize a public key.
+///
+/// This is done following the format of `GENERATE ASYMMETRIC KEYPAIR`.
+///
+/// The whole public key will be wrapped into a TLV
+/// with the tag in `in_tag`.
 pub fn serialize_public_key(
     public_key: KeyId,
     algorithm: AsymmetricAlgorithms,
     client: &mut impl crate::Client,
     reply: &mut VecView<u8>,
-    in_tag: Option<Tag>,
+    in_tag: Tag,
 ) -> Result<(), Status> {
     let mut serialize = |inner: &dyn DataStream<VecView<u8>>| {
-        match in_tag {
-            Some(in_tag) => Tlv::new(in_tag, inner).to_writer(reply),
-            None => inner.to_writer(reply),
-        }
-        .map_err(|_| {
+        Tlv::new(in_tag, inner).to_writer(reply).map_err(|_| {
             error!("Buffer full");
             Status::NotEnoughMemory
         })
@@ -35,8 +37,8 @@ pub fn serialize_public_key(
             ))
             .serialized_key;
             serialize(&Tlv::new(
-                Tag::from_u16(0x7F49),
-                Tlv::new(Tag::from_u8(0x86), ([0x4].as_slice(), &*serialized_key)),
+                Tag::from_u8(0x86),
+                ([0x4].as_slice(), &*serialized_key),
             ))?;
         }
         AsymmetricAlgorithms::P384 => {
@@ -47,8 +49,8 @@ pub fn serialize_public_key(
             ))
             .serialized_key;
             serialize(&Tlv::new(
-                Tag::from_u16(0x7F49),
-                Tlv::new(Tag::from_u8(0x86), ([0x4].as_slice(), &*serialized_key)),
+                Tag::from_u8(0x86),
+                ([0x4].as_slice(), &*serialized_key),
             ))?;
         }
         #[cfg(feature = "rsa")]
@@ -66,13 +68,9 @@ pub fn serialize_public_key(
                 error!("Failed to parse RSA parts: {:?}", _err);
                 Status::UnspecifiedNonpersistentExecutionError
             })?;
-            serialize(&Tlv::new(
-                Tag::from_u16(0x7F49),
-                [
-                    Tlv::new(Tag::from_u8(0x81), &serialized.n),
-                    Tlv::new(Tag::from_u8(0x82), &serialized.e),
-                ]
-                .as_slice(),
+            serialize(&(
+                Tlv::new(Tag::from_u8(0x81), serialized.n),
+                Tlv::new(Tag::from_u8(0x82), serialized.e),
             ))?;
         }
     }

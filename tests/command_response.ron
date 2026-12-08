@@ -250,7 +250,7 @@
             GetMetadata(
                 key_reference: 0x9A,
                 // PIV Authentication is always there
-                output: All([StartsWith("01 01 11 02 02 02 00"), Len(79)]),
+                output: All([StartsWith("01 01 11 02 02 02 00"), Len(76)]),
             ),
             IoData(
                 input: "00 47 009A 05
@@ -260,7 +260,7 @@
             ),
             GetMetadata(
                 key_reference: 0x9A,
-                output: All([StartsWith("01 01 11 02 02 02 00"), Len(79)]),
+                output: All([StartsWith("01 01 11 02 02 02 00"), Len(76)]),
             ),
         ]
     ),
@@ -289,8 +289,8 @@
             GetMetadata(
                 key_reference: 0x9E,
                 output: All([
-                    StartsWith("01 01 11 02 02 01 00 04 46"),
-                    Len(79),
+                    StartsWith("01 01 11 02 02 01 00 04 43"),
+                    Len(76),
                 ]),
             ),
         ]

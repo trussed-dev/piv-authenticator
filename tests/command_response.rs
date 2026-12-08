@@ -601,9 +601,9 @@ impl IoCmd {
         card: &mut setup::Piv,
     ) {
         let public_key_len = match algorithm {
-            Algorithm::Rsa2048 => 274,
-            Algorithm::P256 => 72,
-            Algorithm::P384 => 104,
+            Algorithm::Rsa2048 => 269,
+            Algorithm::P256 => 69,
+            Algorithm::P384 => 101,
             _ => todo!(),
         };
 

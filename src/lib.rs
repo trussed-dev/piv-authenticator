@@ -305,7 +305,7 @@ impl<T: Client> LoadedAuthenticator<'_, T> {
                 algorithm,
                 self.trussed,
                 reply.0,
-                Some(Tag::from_u8(0x04)),
+                Tag::from_u8(0x04),
             )?;
             public_key.delete_if_needed(self.trussed);
         }
@@ -949,7 +949,13 @@ impl<T: Client> LoadedAuthenticator<'_, T> {
         ))
         .key;
 
-        generate::serialize_public_key(public_key, parsed_mechanism, self.trussed, reply.0, None)?;
+        generate::serialize_public_key(
+            public_key,
+            parsed_mechanism,
+            self.trussed,
+            reply.0,
+            Tag::from_u16(0x7F49),
+        )?;
 
         syscall!(self.trussed.delete(public_key));
         if reference.is_encrypted() {

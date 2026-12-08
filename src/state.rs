@@ -151,6 +151,20 @@ pub struct KeyToDelete {
 }
 
 impl KeyToDelete {
+    pub fn with_no_deletion(id: KeyId) -> Self {
+        Self {
+            id,
+            should_delete: false,
+        }
+    }
+
+    pub fn with_deletion(id: KeyId) -> Self {
+        Self {
+            id,
+            should_delete: true,
+        }
+    }
+
     pub fn delete_if_needed(&mut self, client: &mut impl crate::Client) {
         if !self.should_delete {
             return;
@@ -173,19 +187,86 @@ impl Keys {
         client: &mut impl crate::Client,
     ) -> Option<KeyToDelete> {
         match key {
-            AsymmetricKeyReference::CardAuthentication => {
-                self.card_authentication.map(|k| KeyToDelete {
-                    id: syscall!(client.derive_key(
+            AsymmetricKeyReference::CardAuthentication => self.card_authentication.map(|k| {
+                KeyToDelete::with_deletion(
+                    syscall!(client.derive_key(
                         k.alg.key_mechanism(),
                         k.id,
                         None,
                         StorageAttributes::new().set_persistence(Location::Volatile)
                     ))
                     .key,
-                    should_delete: true,
-                })
+                )
+            }),
+            AsymmetricKeyReference::PivAuthentication => self
+                .piv_authentication_public
+                .map(KeyToDelete::with_no_deletion),
+            AsymmetricKeyReference::KeyManagement => self
+                .key_management_public
+                .map(KeyToDelete::with_no_deletion),
+            AsymmetricKeyReference::DigitalSignature => {
+                self.signature_public.map(KeyToDelete::with_no_deletion)
             }
-            _ => None,
+            AsymmetricKeyReference::Retired01 => {
+                self.retired_keys_public[0].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired02 => {
+                self.retired_keys_public[1].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired03 => {
+                self.retired_keys_public[2].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired04 => {
+                self.retired_keys_public[3].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired05 => {
+                self.retired_keys_public[4].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired06 => {
+                self.retired_keys_public[5].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired07 => {
+                self.retired_keys_public[6].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired08 => {
+                self.retired_keys_public[7].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired09 => {
+                self.retired_keys_public[8].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired10 => {
+                self.retired_keys_public[9].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired11 => {
+                self.retired_keys_public[10].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired12 => {
+                self.retired_keys_public[11].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired13 => {
+                self.retired_keys_public[12].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired14 => {
+                self.retired_keys_public[13].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired15 => {
+                self.retired_keys_public[14].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired16 => {
+                self.retired_keys_public[15].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired17 => {
+                self.retired_keys_public[16].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired18 => {
+                self.retired_keys_public[17].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired19 => {
+                self.retired_keys_public[18].map(KeyToDelete::with_no_deletion)
+            }
+            AsymmetricKeyReference::Retired20 => {
+                self.retired_keys_public[19].map(KeyToDelete::with_no_deletion)
+            }
         }
     }
     pub fn algorithm_for_reference(

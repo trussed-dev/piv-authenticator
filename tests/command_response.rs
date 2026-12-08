@@ -398,6 +398,8 @@ enum IoCmd {
     CheckAllMetadata {
         algorithm: Algorithm,
         #[serde(default)]
+        expect_no_public_keys: bool,
+        #[serde(default)]
         limited: bool,
     },
     GenerateKey {
@@ -555,9 +557,11 @@ impl IoCmd {
             Self::GenerateAllKeys { algorithm, limited } => {
                 Self::run_generate_all_keys(*algorithm, *limited, card)
             }
-            Self::CheckAllMetadata { algorithm, limited } => {
-                Self::run_check_all_metadata(*algorithm, *limited, card)
-            }
+            Self::CheckAllMetadata {
+                algorithm,
+                limited,
+                expect_no_public_keys,
+            } => Self::run_check_all_metadata(*algorithm, *limited, *expect_no_public_keys, card),
         }
     }
     fn run_generate_key(
@@ -590,7 +594,12 @@ impl IoCmd {
         );
     }
 
-    fn run_check_all_metadata(algorithm: Algorithm, limited: bool, card: &mut setup::Piv) {
+    fn run_check_all_metadata(
+        algorithm: Algorithm,
+        limited: bool,
+        expect_no_public_key: bool,
+        card: &mut setup::Piv,
+    ) {
         let public_key_len = match algorithm {
             Algorithm::Rsa2048 => 274,
             Algorithm::P256 => 72,
@@ -611,7 +620,10 @@ impl IoCmd {
         ]);
         let card_other_matcher: Cow<[OutputMatcher]> = Cow::Owned(vec![
             OutputMatcher::StartsWith(Cow::Owned(format!("01 01 {algo} 02 02 "))),
-            OutputMatcher::Len(7),
+            match expect_no_public_key {
+                true => OutputMatcher::Len(7),
+                false => OutputMatcher::Len(public_key_len + 7),
+            },
         ]);
 
         for key in asymmetric_keys(limited) {

@@ -250,7 +250,7 @@
             GetMetadata(
                 key_reference: 0x9A,
                 // PIV Authentication is always there
-                output: Data("01 01 11 02 02 02 00"),
+                output: All([StartsWith("01 01 11 02 02 02 00"), Len(79)]),
             ),
             IoData(
                 input: "00 47 009A 05
@@ -260,7 +260,7 @@
             ),
             GetMetadata(
                 key_reference: 0x9A,
-                output: Data("01 01 11 02 02 02 00"),
+                output: All([StartsWith("01 01 11 02 02 02 00"), Len(79)]),
             ),
         ]
     ),
@@ -646,7 +646,10 @@
     IoTest(
         name: "Generate all keys RSA",
         // Dump must only be used once to "generate" the filesystems
-        // with an old version state to ensure migrations work
+        // with an old version state to ensure migrations work.
+        // the all-*-no-public states are states after generation
+        // of all keys, from back when public keys were not
+        // stored separatelly to be readable.
         //
         // This is left as a comment for documentation purposes
         // filesystem: Dump("all-rsa-no-public"),
@@ -702,7 +705,7 @@
         filesystem: Load("all-rsa-no-public"),
         uuid_config: None,
         cmd_resp: [
-            CheckAllMetadata(algorithm: Rsa2048),
+            CheckAllMetadata(algorithm: Rsa2048, expect_no_public_keys: true),
         ]
     ),
     IoTest(
@@ -710,7 +713,7 @@
         filesystem: Load("all-p256-no-public"),
         uuid_config: None,
         cmd_resp: [
-            CheckAllMetadata(algorithm: P256),
+            CheckAllMetadata(algorithm: P256, expect_no_public_keys: true),
         ]
     ),
     IoTest(
@@ -718,7 +721,7 @@
         filesystem: Load("all-p384-no-public"),
         uuid_config: None,
         cmd_resp: [
-            CheckAllMetadata(algorithm: P384),
+            CheckAllMetadata(algorithm: P384, expect_no_public_keys: true),
         ]
     ),
 ]

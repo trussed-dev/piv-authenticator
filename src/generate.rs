@@ -1,3 +1,4 @@
+use heapless::VecView;
 use iso7816::command::DataStream;
 use iso7816::tlv::{Tag, Tlv};
 use iso7816::Status;
@@ -6,14 +7,25 @@ use trussed_core::{
     types::{KeyId, KeySerialization},
 };
 
-use crate::{reply::Reply, AsymmetricAlgorithms};
+use crate::AsymmetricAlgorithms;
 
 pub fn serialize_public_key(
     public_key: KeyId,
     algorithm: AsymmetricAlgorithms,
     client: &mut impl crate::Client,
-    reply: Reply<'_>,
+    reply: &mut VecView<u8>,
+    in_tag: Option<Tag>,
 ) -> Result<(), Status> {
+    let mut serialize = |inner: &dyn DataStream<VecView<u8>>| {
+        match in_tag {
+            Some(in_tag) => Tlv::new(in_tag, inner).to_writer(reply),
+            None => inner.to_writer(reply),
+        }
+        .map_err(|_| {
+            error!("Buffer full");
+            Status::NotEnoughMemory
+        })
+    };
     match algorithm {
         AsymmetricAlgorithms::P256 => {
             let serialized_key = syscall!(client.serialize_key(
@@ -22,15 +34,10 @@ pub fn serialize_public_key(
                 KeySerialization::Raw
             ))
             .serialized_key;
-            Tlv::new(
+            serialize(&Tlv::new(
                 Tag::from_u16(0x7F49),
                 Tlv::new(Tag::from_u8(0x86), ([0x4].as_slice(), &*serialized_key)),
-            )
-            .to_writer(reply.0)
-            .map_err(|_| {
-                error!("Buffer full");
-                Status::NotEnoughMemory
-            })?;
+            ))?;
         }
         AsymmetricAlgorithms::P384 => {
             let serialized_key = syscall!(client.serialize_key(
@@ -39,15 +46,10 @@ pub fn serialize_public_key(
                 KeySerialization::Raw
             ))
             .serialized_key;
-            Tlv::new(
+            serialize(&Tlv::new(
                 Tag::from_u16(0x7F49),
                 Tlv::new(Tag::from_u8(0x86), ([0x4].as_slice(), &*serialized_key)),
-            )
-            .to_writer(reply.0)
-            .map_err(|_| {
-                error!("Buffer full");
-                Status::NotEnoughMemory
-            })?;
+            ))?;
         }
         #[cfg(feature = "rsa")]
         AsymmetricAlgorithms::Rsa2048
@@ -64,19 +66,14 @@ pub fn serialize_public_key(
                 error!("Failed to parse RSA parts: {:?}", _err);
                 Status::UnspecifiedNonpersistentExecutionError
             })?;
-            Tlv::new(
+            serialize(&Tlv::new(
                 Tag::from_u16(0x7F49),
                 [
                     Tlv::new(Tag::from_u8(0x81), &serialized.n),
                     Tlv::new(Tag::from_u8(0x82), &serialized.e),
                 ]
                 .as_slice(),
-            )
-            .to_writer(reply.0)
-            .map_err(|_| {
-                error!("Buffer full");
-                Status::NotEnoughMemory
-            })?;
+            ))?;
         }
     }
     Ok(())

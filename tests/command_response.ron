@@ -250,7 +250,7 @@
             GetMetadata(
                 key_reference: 0x9A,
                 // PIV Authentication is always there
-                output: Data("01 01 11 02 02 02 00"),
+                output: All([StartsWith("01 01 11 02 02 02 00"), Len(76)]),
             ),
             IoData(
                 input: "00 47 009A 05
@@ -260,7 +260,7 @@
             ),
             GetMetadata(
                 key_reference: 0x9A,
-                output: Data("01 01 11 02 02 02 00"),
+                output: All([StartsWith("01 01 11 02 02 02 00"), Len(76)]),
             ),
         ]
     ),
@@ -289,8 +289,8 @@
             GetMetadata(
                 key_reference: 0x9E,
                 output: All([
-                    StartsWith("01 01 11 02 02 01 00 04 46"),
-                    Len(79),
+                    StartsWith("01 01 11 02 02 01 00 04 43"),
+                    Len(76),
                 ]),
             ),
         ]
@@ -586,7 +586,7 @@
             VerifyApplicationPin(),
             GetData(
                 input: "5C 03 5FC108",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
             PutData(
@@ -603,7 +603,7 @@
         cmd_resp: [
             GetData(
                 input: "5C 03 5FFF11",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
             PutData(
@@ -638,9 +638,90 @@
             Reset(),
             GetData(
                 input: "5C 03 5FFF11",
-                output: All(),
+                output: All([]),
                 expected_status: NotFound,
             ),
+        ]
+    ),
+    IoTest(
+        name: "Generate all keys RSA",
+        // Dump must only be used once to "generate" the filesystems
+        // with an old version state to ensure migrations work.
+        // the all-*-no-public states are states after generation
+        // of all keys, from back when public keys were not
+        // stored separatelly to be readable.
+        //
+        // This is left as a comment for documentation purposes
+        // filesystem: Dump("all-rsa-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            AuthenticateManagement(
+                key: (
+                    algorithm: Tdes,
+                    key: "0102030405060708 0102030405060708 0102030405060708"
+                ),
+                mutual: false,
+            ),
+            GenerateAllKeys(algorithm: Rsa2048, limited: true),
+            CheckAllMetadata(algorithm: Rsa2048, limited: true),
+        ]
+    ),
+    IoTest(
+        name: "Generate all keys P256",
+        // See comment on "Generate all keys RSA"
+        // filesystem: Dump("all-p256-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            AuthenticateManagement(
+                key: (
+                    algorithm: Tdes,
+                    key: "0102030405060708 0102030405060708 0102030405060708"
+                ),
+                mutual: false,
+            ),
+            GenerateAllKeys(algorithm: P256),
+            CheckAllMetadata(algorithm: P256),
+        ]
+    ),
+    IoTest(
+        name: "Generate all keys P384",
+        // See comment on "Generate all keys RSA"
+        // filesystem: Dump("all-p384-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            AuthenticateManagement(
+                key: (
+                    algorithm: Tdes,
+                    key: "0102030405060708 0102030405060708 0102030405060708"
+                ),
+                mutual: false,
+            ),
+            GenerateAllKeys(algorithm: P384),
+            CheckAllMetadata(algorithm: P384),
+        ]
+    ),
+    IoTest(
+        name: "Load All keys RSA",
+        filesystem: Load("all-rsa-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            CheckAllMetadata(algorithm: Rsa2048, expect_no_public_keys: true),
+        ]
+    ),
+    IoTest(
+        name: "Load All keys P256",
+        filesystem: Load("all-p256-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            CheckAllMetadata(algorithm: P256, expect_no_public_keys: true),
+        ]
+    ),
+    IoTest(
+        name: "Load All keys P384",
+        filesystem: Load("all-p384-no-public"),
+        uuid_config: None,
+        cmd_resp: [
+            CheckAllMetadata(algorithm: P384, expect_no_public_keys: true),
         ]
     ),
 ]

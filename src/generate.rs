@@ -1,17 +1,33 @@
+use heapless::VecView;
+use iso7816::command::DataStream;
+use iso7816::tlv::{Tag, Tlv};
 use iso7816::Status;
 use trussed_core::{
     syscall,
     types::{KeyId, KeySerialization},
 };
 
-use crate::{reply::Reply, AsymmetricAlgorithms};
+use crate::AsymmetricAlgorithms;
 
+/// Serialize a public key.
+///
+/// This is done following the format of `GENERATE ASYMMETRIC KEYPAIR`.
+///
+/// The whole public key will be wrapped into a TLV
+/// with the tag in `in_tag`.
 pub fn serialize_public_key(
     public_key: KeyId,
     algorithm: AsymmetricAlgorithms,
     client: &mut impl crate::Client,
-    mut reply: Reply<'_>,
+    reply: &mut VecView<u8>,
+    in_tag: Tag,
 ) -> Result<(), Status> {
+    let mut serialize = |inner: &dyn DataStream<VecView<u8>>| {
+        Tlv::new(in_tag, inner).to_writer(reply).map_err(|_| {
+            error!("Buffer full");
+            Status::NotEnoughMemory
+        })
+    };
     match algorithm {
         AsymmetricAlgorithms::P256 => {
             let serialized_key = syscall!(client.serialize_key(
@@ -20,13 +36,10 @@ pub fn serialize_public_key(
                 KeySerialization::Raw
             ))
             .serialized_key;
-            reply.expand(&[0x7F, 0x49])?;
-            let offset = reply.len();
-            reply.expand(&[0x86])?;
-            reply.append_len(serialized_key.len() + 1)?;
-            reply.expand(&[0x04])?;
-            reply.expand(&serialized_key)?;
-            reply.prepend_len(offset)?;
+            serialize(&Tlv::new(
+                Tag::from_u8(0x86),
+                ([0x4].as_slice(), &*serialized_key),
+            ))?;
         }
         AsymmetricAlgorithms::P384 => {
             let serialized_key = syscall!(client.serialize_key(
@@ -35,21 +48,16 @@ pub fn serialize_public_key(
                 KeySerialization::Raw
             ))
             .serialized_key;
-            reply.expand(&[0x7F, 0x49])?;
-            let offset = reply.len();
-            reply.expand(&[0x86])?;
-            reply.append_len(serialized_key.len() + 1)?;
-            reply.expand(&[0x04])?;
-            reply.expand(&serialized_key)?;
-            reply.prepend_len(offset)?;
+            serialize(&Tlv::new(
+                Tag::from_u8(0x86),
+                ([0x4].as_slice(), &*serialized_key),
+            ))?;
         }
         #[cfg(feature = "rsa")]
         AsymmetricAlgorithms::Rsa2048
         | AsymmetricAlgorithms::Rsa3072
         | AsymmetricAlgorithms::Rsa4096 => {
             use trussed_rsa_types::RsaPublicParts;
-            reply.expand(&[0x7F, 0x49])?;
-            let offset = reply.len();
             let tmp = syscall!(client.serialize_key(
                 algorithm.key_mechanism(),
                 public_key,
@@ -60,15 +68,10 @@ pub fn serialize_public_key(
                 error!("Failed to parse RSA parts: {:?}", _err);
                 Status::UnspecifiedNonpersistentExecutionError
             })?;
-            reply.expand(&[0x81])?;
-            reply.append_len(serialized.n.len())?;
-            reply.expand(serialized.n)?;
-
-            reply.expand(&[0x82])?;
-            reply.append_len(serialized.e.len())?;
-            reply.expand(serialized.e)?;
-
-            reply.prepend_len(offset)?;
+            serialize(&(
+                Tlv::new(Tag::from_u8(0x81), serialized.n),
+                Tlv::new(Tag::from_u8(0x82), serialized.e),
+            ))?;
         }
     }
     Ok(())

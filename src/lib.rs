@@ -266,7 +266,7 @@ impl<T: Client> LoadedAuthenticator<'_, T> {
     pub fn asymmetric_key_metadata(
         &mut self,
         key: AsymmetricKeyReference,
-        mut reply: Reply<'_>,
+        reply: Reply<'_>,
     ) -> Result {
         info!("Getting metadata for {key:?}");
         if !self.state.key_exists(key) {
@@ -300,10 +300,13 @@ impl<T: Client> LoadedAuthenticator<'_, T> {
         .map_err(|_| Status::NotEnoughMemory)?;
 
         if let Some(mut public_key) = public_key {
-            reply.expand(&[0x04])?;
-            let offset = reply.len();
-            generate::serialize_public_key(public_key.id, algorithm, self.trussed, reply.lend())?;
-            reply.prepend_len(offset)?;
+            generate::serialize_public_key(
+                public_key.id,
+                algorithm,
+                self.trussed,
+                reply.0,
+                Tag::from_u8(0x04),
+            )?;
             public_key.delete_if_needed(self.trussed);
         }
 
@@ -946,7 +949,13 @@ impl<T: Client> LoadedAuthenticator<'_, T> {
         ))
         .key;
 
-        generate::serialize_public_key(public_key, parsed_mechanism, self.trussed, reply)?;
+        generate::serialize_public_key(
+            public_key,
+            parsed_mechanism,
+            self.trussed,
+            reply.0,
+            Tag::from_u16(0x7F49),
+        )?;
 
         syscall!(self.trussed.delete(public_key));
         if reference.is_encrypted() {
